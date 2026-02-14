@@ -45,7 +45,7 @@ const CoordinatorView = ({
                         <Sparkles size={24} className="text-yellow-500" />
                     </div>
                     <div className="flex flex-col">
-                        <span className="text-xl font-black tracking-tighter uppercase">RITIK BA</span>
+                        <span className="text-xl font-black tracking-tighter uppercase">CommitIQ Lead</span>
                         <span className="text-[10px] text-yellow-500/50 font-bold uppercase tracking-[0.2em]">Context Orchestrator</span>
                     </div>
                 </h2>
@@ -221,7 +221,7 @@ const CoordinatorView = ({
                                     <div className="glass-card flex flex-col items-center justify-center p-20 text-center border-dashed border-white/10 opacity-50">
                                         <Sparkles size={48} className="text-primary/40 mb-4" />
                                         <p className="text-lg font-bold">No tasks at the moment</p>
-                                        <p className="text-sm text-gray-500">Add a manual task or let RITIK BA extract them from your requirements.</p>
+                                        <p className="text-sm text-gray-500">Add a manual task or let CommitIQ Lead extract them from your requirements.</p>
                                     </div>
                                 ) : (
                                     <KanbanBoard

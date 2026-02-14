@@ -474,7 +474,7 @@ function App() {
               <Github className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-primary" size={24} />
             </div>
             <h3 className="text-xl font-black uppercase tracking-tighter mb-2">Verifying Task</h3>
-            <p className="text-gray-400 text-sm max-w-[240px]">RITIK BA is checking the GitHub codebase to verify completion...</p>
+            <p className="text-gray-400 text-sm max-w-[240px]">CommitIQ Engine is checking the GitHub codebase to verify completion...</p>
           </div>
         </div>
       )}
