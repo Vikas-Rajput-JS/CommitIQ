@@ -11,7 +11,7 @@ import AnalyticsView from './components/AnalyticsView'
 import CoordinatorView from './components/CoordinatorView'
 import ProjectDashboard from './components/ProjectDashboard'
 
-const API_BASE = 'http://localhost:5001/api'
+const API_BASE = 'https://commitiq-server.onrender.com/api'
 
 function App() {
   const [user, setUser] = useState(JSON.parse(localStorage.getItem('user')) || null)
