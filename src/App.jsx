@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import axios from 'axios'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Github } from 'lucide-react'
 
 // Components
 import Header from './components/Header'
@@ -10,8 +10,9 @@ import StatusHistory from './components/StatusHistory'
 import AnalyticsView from './components/AnalyticsView'
 import CoordinatorView from './components/CoordinatorView'
 import ProjectDashboard from './components/ProjectDashboard'
+import SettingsModal from './components/SettingsModal'
 
-const API_BASE = 'https://commitiq-server.onrender.com/api'
+const API_BASE = import.meta.env.VITE_API_BASE
 
 function App() {
   const [user, setUser] = useState(JSON.parse(localStorage.getItem('user')) || null)
@@ -36,9 +37,14 @@ function App() {
   const [newProjectName, setNewProjectName] = useState('')
   const [newProjectRequirements, setNewProjectRequirements] = useState('')
   const [manualTaskTitle, setManualTaskTitle] = useState('')
+  const [manualTaskDeadline, setManualTaskDeadline] = useState('')
+  const [manualTaskPriority, setManualTaskPriority] = useState('medium')
+  const [manualTaskCategory, setManualTaskCategory] = useState('feature')
   const [expandedTasks, setExpandedTasks] = useState(new Set())
-  const [verificationWarning, setVerificationWarning] = useState(null) // { taskId, reason }
+  const [verificationWarning, setVerificationWarning] = useState(null) // { taskId, reason, previousStatus }
+  const [isVerifying, setIsVerifying] = useState(false)
   const [processingTask, setProcessingTask] = useState("")
+  const [showSettings, setShowSettings] = useState(false)
 
   const [statusType, setStatusType] = useState('EOD')
   const [devName, setDevName] = useState(user?.username || '')
@@ -63,7 +69,9 @@ function App() {
 
   const fetchRepos = async () => {
     try {
-      const response = await axios.post(`${API_BASE}/status/repos`)
+      const response = await axios.get(`${API_BASE}/status/repos`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      })
       setRepos(response.data)
       if (response.data.length === 0) {
         setError('No repositories found. Check server configuration.')
@@ -137,6 +145,8 @@ function App() {
         projectName: selectedRepo.name,
         type: statusType,
         date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+      }, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       })
       setStatusReport(response.data.statusReport)
     } catch (err) {
@@ -151,6 +161,8 @@ function App() {
     try {
       const response = await axios.post(`${API_BASE}/status/improve`, {
         content: statusReport
+      }, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       })
       setStatusReport(response.data.improved)
     } catch (err) {
@@ -256,17 +268,30 @@ function App() {
     }
   }
 
-  const handleToggleTaskStatus = async (taskId, currentStatus, force = false) => {
-    const newStatus = currentStatus === 'pending' ? 'completed' : 'pending'
+  const handleUpdateCollaborators = (newCollaborators) => {
+    if (!currentProject) return
+    const updatedProject = { ...currentProject, collaborators: newCollaborators }
+    setCurrentProject(updatedProject)
+    setProjects(projects.map(p => p._id === updatedProject._id ? updatedProject : p))
+  }
+
+  const handleUpdateTask = async (taskId, updates, force = false) => {
     setProcessingTask(taskId)
-    if (newStatus === 'completed' && currentProject?.githubRepo && !force) {
-      setCoordinatorLoading(true)
+
+    // Auto-verification logic for 'completed' status
+    if (updates.status === 'completed' && currentProject?.githubRepo && !force) {
+      setIsVerifying(true)
       try {
         const response = await axios.post(`${API_BASE}/projects/${currentProject._id}/tasks/${taskId}/verify`, {}, {
           headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
         })
         if (!response.data.completed) {
-          setVerificationWarning({ taskId, reason: response.data.reason })
+          const task = tasks.find(t => t._id === taskId)
+          setVerificationWarning({
+            taskId,
+            reason: response.data.reason,
+            previousStatus: task ? task.status : 'pending'
+          })
           setProcessingTask(null)
           return
         }
@@ -275,13 +300,13 @@ function App() {
         console.error('Verification failed', err)
       } finally {
         setProcessingTask(null)
-        setCoordinatorLoading(false)
+        setIsVerifying(false)
       }
     }
 
     try {
       const response = await axios.patch(`${API_BASE}/projects/tasks/${taskId}`,
-        { status: newStatus },
+        updates,
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       )
       setTasks(tasks.map(t => t._id === taskId ? response.data : t))
@@ -289,8 +314,14 @@ function App() {
     } catch (err) {
       setError('Failed to update task')
     } finally {
+      setProcessingTask(null)
       if (force) setCoordinatorLoading(false)
     }
+  }
+
+  const handleToggleTaskStatus = async (taskId, currentStatus, force = false) => {
+    const newStatus = currentStatus === 'pending' ? 'completed' : 'pending'
+    handleUpdateTask(taskId, { status: newStatus }, force)
   }
 
   const handleAddManualTask = async (e) => {
@@ -299,11 +330,17 @@ function App() {
     setCoordinatorLoading(true)
     try {
       const response = await axios.post(`${API_BASE}/projects/${currentProject._id}/tasks`,
-        { title: manualTaskTitle },
+        {
+          title: manualTaskTitle,
+          deadline: manualTaskDeadline,
+          priority: manualTaskPriority,
+          category: manualTaskCategory
+        },
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       )
       setTasks([...tasks, response.data])
       setManualTaskTitle('')
+      setManualTaskDeadline('')
       setSuccess('Task added with AI description!')
     } catch (err) {
       setError('Failed to add manual task')
@@ -322,6 +359,8 @@ function App() {
         repo: selectedRepo.name,
         startDate: new Date(startDate).toISOString(),
         endDate: new Date(endDate).toISOString()
+      }, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       })
       setAnalyticsData(response.data)
     } catch (err) {
@@ -366,76 +405,123 @@ function App() {
 
   return (
     <div className="container w-full">
-      <Header view={view} setView={setView} fetchAnalytics={fetchAnalytics} user={user} handleLogout={handleLogout} />
+      <Header
+        view={view}
+        setView={(v) => v === 'settings' ? setShowSettings(true) : setView(v)}
+        fetchAnalytics={fetchAnalytics}
+        user={user}
+        handleLogout={handleLogout}
+      />
 
-      {view === 'generate' ? (
-        <StatusGenerator
-          selectedRepo={selectedRepo} setSelectedRepo={setSelectedRepo} repos={repos}
-          devName={devName} setDevName={setDevName} handleGenerate={handleGenerate}
-          loading={loading} history={history} setView={setView}
-          statusReport={statusReport} setStatusReport={setStatusReport}
-          handleImproveGrammar={handleImproveGrammar} handleSaveStatus={handleSaveStatus}
-          error={error} success={success} setSuccess={setSuccess}
-        />
-      ) : view === 'history' ? (
-        <StatusHistory
-          history={history} setSelectedStatus={setSelectedStatus}
-          handleDeleteStatus={handleDeleteStatus} selectedStatus={selectedStatus}
-          setSuccess={setSuccess}
-        />
-      ) : view === 'analytics' ? (
-        <AnalyticsView
-          selectedRepo={selectedRepo} startDate={startDate} setStartDate={setStartDate}
-          endDate={endDate} setEndDate={setEndDate}
-          analyticsLoading={analyticsLoading} fetchAnalytics={fetchAnalytics}
-          analyticsData={analyticsData}
-        />
-      ) : view === 'coordinator' ? (
-        <CoordinatorView
-          processingTask={processingTask}
-          projects={projects} currentProject={currentProject} setCurrentProject={setCurrentProject}
-          tasks={tasks} setTasks={setTasks} coordinatorLoading={coordinatorLoading}
-          fetchProjectTasks={fetchProjectTasks} repos={repos} handleConnectRepo={handleConnectRepo}
-          handleCreateProject={handleCreateProject} newProjectName={newProjectName} setNewProjectName={setNewProjectName}
-          newProjectRequirements={newProjectRequirements} setNewProjectRequirements={setNewProjectRequirements}
-          handleAddManualTask={handleAddManualTask} manualTaskTitle={manualTaskTitle} setManualTaskTitle={setManualTaskTitle}
-          handleToggleTaskStatus={handleToggleTaskStatus} expandedTasks={expandedTasks} toggleTaskExpansion={toggleTaskExpansion}
-        />
-      ) : (
-        <ProjectDashboard
-          projectId={currentProject?._id}
-          projects={projects}
-          repos={repos}
-          handleConnectRepo={handleConnectRepo}
-          setCurrentProject={setCurrentProject}
-          fetchProjectTasks={fetchProjectTasks}
-        />
+      <main className="view-transition" key={view}>
+        {view === 'generate' ? (
+          <StatusGenerator
+            selectedRepo={selectedRepo} setSelectedRepo={setSelectedRepo} repos={repos}
+            devName={devName} setDevName={setDevName} handleGenerate={handleGenerate}
+            loading={loading} history={history} setView={setView}
+            statusReport={statusReport} setStatusReport={setStatusReport}
+            handleImproveGrammar={handleImproveGrammar} handleSaveStatus={handleSaveStatus}
+            error={error} success={success} setSuccess={setSuccess}
+          />
+        ) : view === 'history' ? (
+          <StatusHistory
+            history={history} setSelectedStatus={setSelectedStatus}
+            handleDeleteStatus={handleDeleteStatus} selectedStatus={selectedStatus}
+            setSuccess={setSuccess}
+          />
+        ) : view === 'analytics' ? (
+          <AnalyticsView
+            selectedRepo={selectedRepo} startDate={startDate} setStartDate={setStartDate}
+            endDate={endDate} setEndDate={setEndDate}
+            analyticsLoading={analyticsLoading} fetchAnalytics={fetchAnalytics}
+            analyticsData={analyticsData}
+          />
+        ) : view === 'coordinator' ? (
+          <CoordinatorView
+            processingTask={processingTask}
+            projects={projects} currentProject={currentProject} setCurrentProject={setCurrentProject}
+            tasks={tasks} setTasks={setTasks} coordinatorLoading={coordinatorLoading}
+            fetchProjectTasks={fetchProjectTasks} repos={repos} handleConnectRepo={handleConnectRepo}
+            handleCreateProject={handleCreateProject} newProjectName={newProjectName} setNewProjectName={setNewProjectName}
+            newProjectRequirements={newProjectRequirements} setNewProjectRequirements={setNewProjectRequirements}
+            handleAddManualTask={handleAddManualTask} manualTaskTitle={manualTaskTitle} setManualTaskTitle={setManualTaskTitle}
+            manualTaskDeadline={manualTaskDeadline} setManualTaskDeadline={setManualTaskDeadline}
+            manualTaskPriority={manualTaskPriority} setManualTaskPriority={setManualTaskPriority}
+            manualTaskCategory={manualTaskCategory} setManualTaskCategory={setManualTaskCategory}
+            handleUpdateTask={handleUpdateTask}
+            handleUpdateCollaborators={handleUpdateCollaborators}
+            API_BASE={API_BASE}
+            handleToggleTaskStatus={handleToggleTaskStatus} expandedTasks={expandedTasks} toggleTaskExpansion={toggleTaskExpansion}
+          />
+        ) : (
+          <ProjectDashboard
+            projectId={currentProject?._id}
+            projects={projects}
+            repos={repos}
+            handleConnectRepo={handleConnectRepo}
+            setCurrentProject={setCurrentProject}
+            fetchProjectTasks={fetchProjectTasks}
+          />
+        )}
+      </main>
+
+      {/* Verification Loading Modal */}
+      {isVerifying && (
+        <div className="modal-overlay">
+          <div className="modal-content glass-card p-10 flex flex-col items-center justify-center text-center animate-scale-in">
+            <div className="relative mb-6">
+              <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+              <Github className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-primary" size={24} />
+            </div>
+            <h3 className="text-xl font-black uppercase tracking-tighter mb-2">Verifying Task</h3>
+            <p className="text-gray-400 text-sm max-w-[240px]">RITIK BA is checking the GitHub codebase to verify completion...</p>
+          </div>
+        </div>
       )}
 
       {/* Verification Warning Modal */}
       {verificationWarning && (
         <div className="modal-overlay">
-          <div className="modal-content glass-card p-8 max-w-md animate-scale-in">
+          <div className="modal-content glass-card p-8 max-w-md animate-scale-in border-yellow-500/20">
             <div className="flex items-center gap-3 text-yellow-500 mb-4">
-              <AlertCircle size={32} />
-              <h3 className="text-xl font-bold">Verification Warning</h3>
+              <div className="p-2 bg-yellow-500/10 rounded-lg">
+                <AlertCircle size={24} />
+              </div>
+              <div>
+                <h3 className="text-xl font-black uppercase tracking-tighter leading-tight">Verification Incomplete</h3>
+                <p className="text-[10px] text-yellow-500/50 font-bold uppercase tracking-widest">Codebase Mismatch</p>
+              </div>
             </div>
-            <p className="text-gray-300 mb-6 leading-relaxed">
-              AI check says this task might not be updated on the codebase yet.
+            <p className="text-gray-300 mb-6 text-sm leading-relaxed">
+              AI check says this task might not be fully implemented or updated on the codebase yet.
               <br /><br />
-              <span className="text-yellow-500/80 italic font-mono text-sm bg-black/20 p-3 rounded-lg block border border-white/5">" {verificationWarning.reason} "</span>
+              <span className="text-yellow-500/80 italic font-mono text-[11px] bg-yellow-500/5 p-4 rounded-xl block border border-yellow-500/10 mb-4">
+                " {verificationWarning.reason} "
+              </span>
             </p>
             <div className="flex gap-4">
-              <button className="flex-1 outline-btn" onClick={() => setVerificationWarning(null)}>Fix Code</button>
               <button
-                className="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white font-bold py-2 rounded-lg"
-                onClick={() => handleToggleTaskStatus(verificationWarning.taskId, 'pending', true)}
+                className="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 font-bold rounded-xl transition-all text-sm uppercase tracking-widest"
+                onClick={() => setVerificationWarning(null)}
               >
-                Mark Done Anyway
+                Go Back
+              </button>
+              <button
+                className="flex-1 py-3 bg-yellow-500/10 hover:bg-yellow-500 border border-yellow-500/20 text-yellow-500 hover:text-black font-black rounded-xl transition-all text-sm uppercase tracking-widest"
+                onClick={() => handleUpdateTask(verificationWarning.taskId, { status: 'completed' }, true)}
+              >
+                Force Done
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {showSettings && (
+        <SettingsModal onClose={() => {
+          setShowSettings(false);
+          fetchRepos(); // Refresh repos in case token changed
+        }} />
       )}
     </div>
   )

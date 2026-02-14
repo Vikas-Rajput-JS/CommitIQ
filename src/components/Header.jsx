@@ -33,7 +33,7 @@ const Header = ({ view, setView, fetchAnalytics, user, handleLogout }) => {
                 </nav>
             </div>
             <div className="user-section">
-                <div className="user-info">
+                <div className="user-info cursor-pointer hover:bg-white/5 p-2 rounded-lg transition-colors" onClick={() => setView('settings')}>
                     <User size={18} />
                     <span>{user.username}</span>
                 </div>
