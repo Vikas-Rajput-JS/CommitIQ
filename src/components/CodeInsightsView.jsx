@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Sparkles, MessageSquare, ShieldAlert, Zap, Loader2, ChevronRight, FileCode } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
-const API_BASE = 'http://localhost:5001/api';
+const API_BASE = import.meta.env.VITE_API_BASE;
 
 const CodeInsightsView = ({ projectId, prs }) => {
     const [selectedPR, setSelectedPR] = useState(null);

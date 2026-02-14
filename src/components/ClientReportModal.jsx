@@ -3,7 +3,7 @@ import axios from 'axios';
 import { FileText, Loader2, Send, X, Download, Eye, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
-const API_BASE = 'http://localhost:5001/api';
+const API_BASE = import.meta.env.VITE_API_BASE;
 
 const ClientReportModal = ({ projectId, onClose }) => {
     const [report, setReport] = useState('');
